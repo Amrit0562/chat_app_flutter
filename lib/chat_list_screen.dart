@@ -4,9 +4,16 @@ import 'chat_store.dart';
 import 'chat_thread_screen.dart';
 
 class ChatListScreen extends StatefulWidget {
-  const ChatListScreen({super.key, required this.store});
+  const ChatListScreen({
+    super.key,
+    required this.store,
+    this.signedInName,
+    this.onLogout,
+  });
 
   final ChatStore store;
+  final String? signedInName;
+  final VoidCallback? onLogout;
 
   @override
   State<ChatListScreen> createState() => _ChatListScreenState();
@@ -27,7 +34,28 @@ class _ChatListScreenState extends State<ChatListScreen> {
     final scheme = Theme.of(context).colorScheme;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Chats')),
+      appBar: AppBar(
+        title: const Text('Chats'),
+        actions: [
+          if (widget.signedInName != null)
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 120),
+                child: Text(
+                  widget.signedInName!,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+              ),
+            ),
+          if (widget.onLogout != null)
+            IconButton(
+              tooltip: 'Log out',
+              onPressed: widget.onLogout,
+              icon: const Icon(Icons.logout),
+            ),
+        ],
+      ),
       body: Column(
         children: [
           Padding(
