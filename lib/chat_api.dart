@@ -1,0 +1,145 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import 'auth_client_stub.dart' if (dart.library.io) 'auth_client_io.dart';
+import 'chat_models.dart';
+
+class ChatException implements Exception {
+  const ChatException(this.message);
+
+  final String message;
+}
+
+class ChatApi {
+  ChatApi({
+    required this.accessToken,
+    this.client,
+    this.baseUrl = 'https://chat.baakhapaa.com',
+  });
+
+  final String accessToken;
+  final String baseUrl;
+  final http.Client? client;
+
+  Future<List<Conversation>> listConversations() async {
+    final response = await _send('GET', '/api/conversations');
+    final decoded = jsonDecode(response.body);
+    if (decoded is! List) {
+      throw const ChatException('Could not load chats.');
+    }
+    return decoded
+        .whereType<Map>()
+        .map((item) => Conversation.fromJson(Map<String, dynamic>.from(item)))
+        .toList();
+  }
+
+  Future<List<Message>> messages(int conversationId) async {
+    final collected = <List<Message>>[];
+    int? before;
+    var hasMore = true;
+    while (hasMore && collected.length < 20) {
+      final query = <String, String>{'limit': '200'};
+      if (before != null) query['before'] = '$before';
+      final response = await _send(
+        'GET',
+        '/api/conversations/$conversationId/messages',
+        query: query,
+      );
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map) {
+        throw const ChatException('Could not load messages.');
+      }
+      final raw = decoded['messages'];
+      final page = raw is List
+          ? raw
+                .whereType<Map>()
+                .map((item) => Message.fromJson(Map<String, dynamic>.from(item)))
+                .toList()
+          : <Message>[];
+      collected.add(page);
+      hasMore = decoded['has_more'] == true && page.isNotEmpty;
+      before = page.isEmpty ? null : page.first.id;
+    }
+    return collected.reversed.expand((page) => page).toList();
+  }
+
+  Future<Message> send(int conversationId, String text) async {
+    final response = await _send(
+      'POST',
+      '/api/conversations/$conversationId/messages',
+      body: {'text': text},
+    );
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map) {
+      throw const ChatException('Could not send the message.');
+    }
+    return Message.fromJson(Map<String, dynamic>.from(decoded));
+  }
+
+  Future<Conversation> markRead(int conversationId) async {
+    final response = await _send(
+      'POST',
+      '/api/conversations/$conversationId/read',
+    );
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map) {
+      throw const ChatException('Could not update this chat.');
+    }
+    return Conversation.fromJson(Map<String, dynamic>.from(decoded));
+  }
+
+  Future<http.Response> _send(
+    String method,
+    String path, {
+    Map<String, String>? query,
+    Map<String, String>? body,
+  }) async {
+    final httpClient = client ?? createAuthClient();
+    final ownsClient = client == null;
+    try {
+      final uri = Uri.parse('$baseUrl$path').replace(queryParameters: query);
+      final headers = {
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+        if (body != null) 'Content-Type': 'application/json',
+      };
+      final response = await switch (method) {
+        'POST' => httpClient.post(
+          uri,
+          headers: headers,
+          body: body == null ? null : jsonEncode(body),
+        ),
+        _ => httpClient.get(uri, headers: headers),
+      }.timeout(const Duration(seconds: 20));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw ChatException(_messageFrom(response));
+      }
+      return response;
+    } on ChatException {
+      rethrow;
+    } on TimeoutException {
+      throw ChatException('Could not reach $baseUrl.');
+    } on http.ClientException {
+      throw ChatException('Could not reach $baseUrl.');
+    } catch (error) {
+      if (error.toString().contains('CERTIFICATE_VERIFY_FAILED')) {
+        throw const ChatException('Could not verify the server certificate.');
+      }
+      throw const ChatException('Could not reach the chat platform.');
+    } finally {
+      if (ownsClient) httpClient.close();
+    }
+  }
+}
+
+String _messageFrom(http.Response response) {
+  try {
+    final decoded = jsonDecode(response.body);
+    if (decoded is Map && decoded['detail'] is String) {
+      return decoded['detail'] as String;
+    }
+  } catch (_) {}
+  return 'Could not update the chat.';
+}

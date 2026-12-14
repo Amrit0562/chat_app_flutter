@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'chat_api.dart';
 import 'chat_store.dart';
 
 class ChatThreadScreen extends StatefulWidget {
@@ -10,7 +11,7 @@ class ChatThreadScreen extends StatefulWidget {
   });
 
   final ChatStore store;
-  final String conversationId;
+  final int conversationId;
 
   @override
   State<ChatThreadScreen> createState() => _ChatThreadScreenState();
@@ -24,9 +25,11 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
   void initState() {
     super.initState();
     _composer.addListener(_onComposerChanged);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      widget.store.markRead(widget.conversationId);
+      await widget.store.loadMessages(widget.conversationId);
+      if (!mounted) return;
+      await widget.store.markRead(widget.conversationId);
     });
   }
 
@@ -42,11 +45,20 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     if (next != _canSend) setState(() => _canSend = next);
   }
 
-  void _send() {
+  Future<void> _send() async {
     final text = _composer.text;
     if (text.trim().isEmpty) return;
     _composer.clear();
-    widget.store.send(widget.conversationId, text);
+    try {
+      await widget.store.send(widget.conversationId, text);
+    } on ChatException catch (error) {
+      if (!mounted) return;
+      _composer.text = text;
+      _composer.selection = TextSelection.collapsed(offset: text.length);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error.message)));
+    }
   }
 
   @override
@@ -101,27 +113,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
           ),
           body: Column(
             children: [
-              Expanded(
-                child: ListView.builder(
-                  reverse: true,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  itemCount: conversation.messages.length,
-                  itemBuilder: (context, index) {
-                    final message = conversation
-                        .messages[conversation.messages.length - 1 - index];
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: _MessageBubble(
-                        message: message,
-                        showSender: conversation.isGroup,
-                      ),
-                    );
-                  },
-                ),
-              ),
+              Expanded(child: _threadBody(context, conversation)),
               Divider(height: 1, color: scheme.outlineVariant),
               SafeArea(
                 top: false,
@@ -151,6 +143,45 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
               ),
             ],
           ),
+        );
+      },
+    );
+  }
+
+  Widget _threadBody(BuildContext context, Conversation conversation) {
+    if (!conversation.messagesReady) {
+      final error = widget.store.error;
+      if (error != null) {
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              error,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                color: Theme.of(context).colorScheme.error,
+              ),
+            ),
+          ),
+        );
+      }
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    return ListView.builder(
+      reverse: true,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      itemCount: conversation.messages.length,
+      itemBuilder: (context, index) {
+        final message =
+            conversation.messages[conversation.messages.length - 1 - index];
+        final showSender =
+            !message.isMine &&
+            message.senderName.isNotEmpty &&
+            message.senderName != conversation.title;
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: _MessageBubble(message: message, showSender: showSender),
         );
       },
     );
@@ -186,7 +217,7 @@ class _MessageBubble extends StatelessWidget {
               ? CrossAxisAlignment.end
               : CrossAxisAlignment.start,
           children: [
-            if (showSender && !isMine && sender != null)
+            if (showSender)
               Padding(
                 padding: const EdgeInsets.only(left: 8, bottom: 4),
                 child: Text(

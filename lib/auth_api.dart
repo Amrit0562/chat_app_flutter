@@ -85,11 +85,7 @@ class AuthApi {
       if (decoded is! Map) {
         throw const AuthException('Sign-in failed. Try again.');
       }
-      final session = AuthSession.fromJson(Map<String, dynamic>.from(decoded));
-      if (!session.canOpenAdmin) {
-        throw const AuthException('This account cannot open the chat panel.');
-      }
-      return session;
+      return AuthSession.fromJson(Map<String, dynamic>.from(decoded));
     } on AuthException {
       rethrow;
     } on TimeoutException {

@@ -76,7 +76,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   Text('Chat panel', style: textTheme.headlineMedium),
                   const SizedBox(height: 8),
                   Text(
-                    'Sign in with a sub-admin account.',
+                    'Sign in to message the platform.',
                     style: textTheme.bodyLarge?.copyWith(
                       color: scheme.onSurfaceVariant,
                     ),

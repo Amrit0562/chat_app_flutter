@@ -85,23 +85,42 @@ class _ChatListScreenState extends State<ChatListScreen> {
             child: ListenableBuilder(
               listenable: widget.store,
               builder: (context, _) {
+                final store = widget.store;
                 final query = _query.trim().toLowerCase();
-                final conversations = widget.store.conversations.where((
-                  conversation,
-                ) {
+                final conversations = store.conversations.where((conversation) {
                   if (query.isEmpty) return true;
                   return conversation.title.toLowerCase().contains(query) ||
-                      messagePreview(conversation)
-                          .toLowerCase()
-                          .contains(query);
+                      messagePreview(conversation).toLowerCase().contains(
+                        query,
+                      );
                 }).toList();
+
+                if (store.loading && store.conversations.isEmpty) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+
+                if (store.error != null && store.conversations.isEmpty) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(
+                        store.error!,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                          color: scheme.error,
+                        ),
+                      ),
+                    ),
+                  );
+                }
 
                 if (conversations.isEmpty) {
                   return Center(
                     child: Text(
-                      'No chats match',
-                      style: Theme.of(context).textTheme.bodyLarge
-                          ?.copyWith(color: scheme.onSurfaceVariant),
+                      query.isEmpty ? 'No messages yet' : 'No chats match',
+                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
                     ),
                   );
                 }
@@ -187,12 +206,13 @@ class _ConversationTile extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          Text(
-            formatChatTime(conversation.latest.sentAt),
-            style: textTheme.labelMedium?.copyWith(
-              color: hasUnread ? scheme.primary : scheme.onSurfaceVariant,
+          if (conversation.latest != null)
+            Text(
+              formatChatTime(conversation.latest!.sentAt),
+              style: textTheme.labelMedium?.copyWith(
+                color: hasUnread ? scheme.primary : scheme.onSurfaceVariant,
+              ),
             ),
-          ),
           const SizedBox(height: 6),
           if (hasUnread)
             Container(
