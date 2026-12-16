@@ -388,54 +388,72 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
           color: _canSend || _recording ? colors.mine : colors.line,
         ),
       ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
-        child: Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _composer,
-                enabled: !_busy && !_recording,
-                maxLength: 4000,
-                textInputAction: TextInputAction.send,
-                onSubmitted: (_) => _send(),
-                style: TextStyle(color: colors.text, fontSize: 14),
-                cursorColor: colors.mine,
-                buildCounter: (
-                  context, {
-                  required currentLength,
-                  required isFocused,
-                  maxLength,
-                }) => null,
-                decoration: InputDecoration(
-                  hintText: 'Message',
-                  hintStyle: TextStyle(color: colors.muted),
-                  isDense: true,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  disabledBorder: InputBorder.none,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 8),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 4, 0),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _composer,
+                  enabled: !_busy && !_recording,
+                  maxLength: 4000,
+                  textInputAction: TextInputAction.send,
+                  onSubmitted: (_) => _send(),
+                  style: TextStyle(
+                    color: colors.text,
+                    fontSize: 14,
+                    height: 1.4,
+                  ),
+                  cursorColor: colors.mine,
+                  cursorWidth: 1.5,
+                  buildCounter: (
+                    context, {
+                    required currentLength,
+                    required isFocused,
+                    maxLength,
+                  }) => null,
+                  decoration: InputDecoration(
+                    hintText: 'Message',
+                    hintStyle: TextStyle(color: colors.muted, fontSize: 14),
+                    filled: false,
+                    fillColor: Colors.transparent,
+                    isCollapsed: true,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    disabledBorder: InputBorder.none,
+                    errorBorder: InputBorder.none,
+                    focusedErrorBorder: InputBorder.none,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
                 ),
               ),
-            ),
-            IconButton(
-              tooltip: 'Attach a file',
-              onPressed: _busy || _recording ? null : _attach,
-              icon: const Icon(Icons.attach_file, size: 20),
-              color: colors.muted,
-              constraints: const BoxConstraints.tightFor(width: 36, height: 36),
-              padding: EdgeInsets.zero,
-            ),
-            IconButton(
-              tooltip: 'Record a video',
-              onPressed: _busy || _recording ? null : _recordVideo,
-              icon: const Icon(Icons.photo_camera_outlined, size: 20),
-              color: _recording ? colors.mine : colors.muted,
-              constraints: const BoxConstraints.tightFor(width: 36, height: 36),
-              padding: EdgeInsets.zero,
-            ),
-          ],
+              IconButton(
+                tooltip: 'Attach a file',
+                onPressed: _busy || _recording ? null : _attach,
+                icon: const Icon(Icons.attach_file, size: 20),
+                color: colors.muted,
+                constraints: const BoxConstraints.tightFor(
+                  width: 36,
+                  height: 36,
+                ),
+                padding: EdgeInsets.zero,
+              ),
+              IconButton(
+                tooltip: 'Record a video',
+                onPressed: _busy || _recording ? null : _recordVideo,
+                icon: const Icon(Icons.photo_camera_outlined, size: 20),
+                color: _recording ? colors.mine : colors.muted,
+                constraints: const BoxConstraints.tightFor(
+                  width: 36,
+                  height: 36,
+                ),
+                padding: EdgeInsets.zero,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -506,49 +524,42 @@ class _FairleadMessage extends StatelessWidget {
     final isMine = message.isMine;
     final bubble = isMine ? colors.mine : colors.theirs;
     final foreground = isMine ? colors.mineText : colors.text;
-    final visibleFiles = message.files.where((file) => !file.isDeleted);
+    final visibleFiles = message.files
+        .where((file) => !file.isDeleted)
+        .toList();
 
     return Align(
       alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxWidth: MediaQuery.sizeOf(context).width * 0.85,
+          maxWidth: MediaQuery.sizeOf(context).width * 0.78,
         ),
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: bubble,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(16),
           ),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  message.senderName.isEmpty ? 'Someone' : message.senderName,
-                  style: TextStyle(
-                    color: isMine
-                        ? colors.mineText.withValues(alpha: 0.8)
-                        : colors.muted,
-                    fontSize: 11,
-                  ),
-                ),
-                for (final file in visibleFiles) ...[
-                  const SizedBox(height: 4),
+                for (var index = 0; index < visibleFiles.length; index++) ...[
+                  if (index > 0) const SizedBox(height: 6),
                   _FairleadMedia(
-                    file: file,
+                    file: visibleFiles[index],
                     color: foreground,
                     label: message.text.isNotEmpty ? message.text : 'Image',
                   ),
                 ],
                 if (message.text.isNotEmpty) ...[
-                  const SizedBox(height: 4),
+                  if (visibleFiles.isNotEmpty) const SizedBox(height: 6),
                   Text(
                     message.text,
                     style: TextStyle(
                       color: foreground,
-                      fontSize: 14,
-                      height: 1.45,
+                      fontSize: 15,
+                      height: 1.35,
                     ),
                   ),
                 ],

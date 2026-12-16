@@ -159,7 +159,7 @@ void main() {
 
     expect(find.text('Are you free after 4?'), findsOneWidget);
     expect(find.text('@maya'), findsOneWidget);
-    expect(find.text('Mina'), findsOneWidget);
+    expect(find.text('Mina'), findsNothing);
     expect(find.text('We can help.'), findsOneWidget);
     expect(find.byTooltip('Attach a file'), findsOneWidget);
     expect(find.byTooltip('Record a video'), findsOneWidget);
@@ -223,7 +223,7 @@ void main() {
     await tester.tap(find.text('Platform Admin'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Platform Admin'), findsNWidgets(2));
+    expect(find.text('Platform Admin'), findsOneWidget);
     expect(find.text('Support'), findsOneWidget);
     expect(find.text('We can help with that.'), findsOneWidget);
     expect(find.text('Mina'), findsNothing);
@@ -346,7 +346,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('We can help.'), findsOneWidget);
-    expect(find.text('Mina'), findsOneWidget);
+    expect(find.text('Mina'), findsNothing);
 
     await tester.enterText(find.byType(TextField), 'Sounds good');
     await tester.pump();
