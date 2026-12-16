@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'chat_store.dart';
@@ -22,9 +24,21 @@ class ChatListScreen extends StatefulWidget {
 class _ChatListScreenState extends State<ChatListScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _query = '';
+  Timer? _inboxTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.store.api != null) {
+      _inboxTimer = Timer.periodic(liveRefreshInterval, (_) {
+        widget.store.refresh(silent: true);
+      });
+    }
+  }
 
   @override
   void dispose() {
+    _inboxTimer?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -90,9 +104,9 @@ class _ChatListScreenState extends State<ChatListScreen> {
                 final conversations = store.conversations.where((conversation) {
                   if (query.isEmpty) return true;
                   return conversation.title.toLowerCase().contains(query) ||
-                      messagePreview(conversation).toLowerCase().contains(
-                        query,
-                      );
+                      messagePreview(conversation)
+                          .toLowerCase()
+                          .contains(query);
                 }).toList();
 
                 if (store.loading && store.conversations.isEmpty) {
@@ -106,9 +120,8 @@ class _ChatListScreenState extends State<ChatListScreen> {
                       child: Text(
                         store.error!,
                         textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                          color: scheme.error,
-                        ),
+                        style: Theme.of(context).textTheme.bodyLarge
+                            ?.copyWith(color: scheme.error),
                       ),
                     ),
                   );
@@ -118,9 +131,8 @@ class _ChatListScreenState extends State<ChatListScreen> {
                   return Center(
                     child: Text(
                       query.isEmpty ? 'No messages yet' : 'No chats match',
-                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
+                      style: Theme.of(context).textTheme.bodyLarge
+                          ?.copyWith(color: scheme.onSurfaceVariant),
                     ),
                   );
                 }

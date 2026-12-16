@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'chat_api.dart';
@@ -20,11 +22,17 @@ class ChatThreadScreen extends StatefulWidget {
 class _ChatThreadScreenState extends State<ChatThreadScreen> {
   final TextEditingController _composer = TextEditingController();
   bool _canSend = false;
+  Timer? _liveTimer;
 
   @override
   void initState() {
     super.initState();
     _composer.addListener(_onComposerChanged);
+    if (widget.store.api != null) {
+      _liveTimer = Timer.periodic(liveRefreshInterval, (_) {
+        widget.store.syncThread(widget.conversationId);
+      });
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       await widget.store.loadMessages(widget.conversationId);
@@ -35,6 +43,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
 
   @override
   void dispose() {
+    _liveTimer?.cancel();
     _composer.removeListener(_onComposerChanged);
     _composer.dispose();
     super.dispose();
@@ -55,9 +64,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
       if (!mounted) return;
       _composer.text = text;
       _composer.selection = TextSelection.collapsed(offset: text.length);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(error.message)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error.message)));
     }
   }
 
@@ -158,9 +166,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
             child: Text(
               error,
               textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                color: Theme.of(context).colorScheme.error,
-              ),
+              style: Theme.of(context).textTheme.bodyLarge
+                  ?.copyWith(color: Theme.of(context).colorScheme.error),
             ),
           ),
         );

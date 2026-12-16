@@ -35,6 +35,15 @@ class ChatApi {
         .toList();
   }
 
+  Future<List<Message>> latestMessages(int conversationId) async {
+    final response = await _send(
+      'GET',
+      '/api/conversations/$conversationId/messages',
+      query: const {'limit': '50'},
+    );
+    return _messagesFrom(response);
+  }
+
   Future<List<Message>> messages(int conversationId) async {
     final collected = <List<Message>>[];
     int? before;
@@ -47,22 +56,27 @@ class ChatApi {
         '/api/conversations/$conversationId/messages',
         query: query,
       );
+      final page = _messagesFrom(response);
       final decoded = jsonDecode(response.body);
-      if (decoded is! Map) {
-        throw const ChatException('Could not load messages.');
-      }
-      final raw = decoded['messages'];
-      final page = raw is List
-          ? raw
-                .whereType<Map>()
-                .map((item) => Message.fromJson(Map<String, dynamic>.from(item)))
-                .toList()
-          : <Message>[];
       collected.add(page);
-      hasMore = decoded['has_more'] == true && page.isNotEmpty;
+      hasMore =
+          decoded is Map && decoded['has_more'] == true && page.isNotEmpty;
       before = page.isEmpty ? null : page.first.id;
     }
     return collected.reversed.expand((page) => page).toList();
+  }
+
+  List<Message> _messagesFrom(http.Response response) {
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map) {
+      throw const ChatException('Could not load messages.');
+    }
+    final raw = decoded['messages'];
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map((item) => Message.fromJson(Map<String, dynamic>.from(item)))
+        .toList();
   }
 
   Future<Message> send(int conversationId, String text) async {

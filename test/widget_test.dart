@@ -112,7 +112,9 @@ void main() {
     };
   }
 
-  testWidgets('opens a user thread and replies for the platform', (tester) async {
+  testWidgets('opens a user thread and replies for the platform', (
+    tester,
+  ) async {
     await pumpApp(tester);
 
     expect(find.text('Chats'), findsOneWidget);
@@ -235,7 +237,8 @@ void main() {
             200,
           );
         }
-        if (request.method == 'GET' && path == '/api/conversations/7/messages') {
+        if (request.method == 'GET' &&
+            path == '/api/conversations/7/messages') {
           return http.Response(
             jsonEncode({
               'messages': [
@@ -279,7 +282,8 @@ void main() {
             200,
           );
         }
-        if (request.method == 'POST' && path == '/api/conversations/7/messages') {
+        if (request.method == 'POST' &&
+            path == '/api/conversations/7/messages') {
           sent = jsonDecode(request.body) as Map<String, dynamic>;
           return http.Response(
             jsonEncode({
@@ -296,11 +300,7 @@ void main() {
       }),
     );
 
-    await pumpApp(
-      tester,
-      live: true,
-      chatApiFactory: (_) => api,
-    );
+    await pumpApp(tester, live: true, chatApiFactory: (_) => api);
     await tester.pumpAndSettle();
 
     expect(find.text('Maya Chen'), findsOneWidget);
@@ -325,6 +325,94 @@ void main() {
 
     expect(find.text('You: Sounds good'), findsOneWidget);
     expect(find.text('1'), findsNothing);
+  });
+
+  testWidgets('a reply from the user appears in the open thread', (
+    tester,
+  ) async {
+    var messageFetches = 0;
+    final api = ChatApi(
+      accessToken: 'test-token',
+      baseUrl: 'https://chat.baakhapaa.com',
+      client: MockClient((request) async {
+        final path = request.url.path;
+        if (request.method == 'GET' && path == '/api/conversations') {
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 7,
+                'title': 'Maya Chen',
+                'initials': 'MC',
+                'color': '#0F766E',
+                'subtitle': '@maya',
+                'unread': 0,
+                'latest': {
+                  'id': 3,
+                  'text': 'Are you free after 4?',
+                  'is_mine': false,
+                  'sent_at': '2026-12-14T10:00:00Z',
+                  'sender_name': 'Maya Chen',
+                },
+              },
+            ]),
+            200,
+          );
+        }
+        if (request.method == 'GET' &&
+            path == '/api/conversations/7/messages') {
+          messageFetches += 1;
+          final messages = [
+            {
+              'id': 3,
+              'text': 'Are you free after 4?',
+              'is_mine': false,
+              'sent_at': '2026-12-14T10:00:00Z',
+              'sender_name': 'Maya Chen',
+            },
+            if (messageFetches > 1)
+              {
+                'id': 6,
+                'text': 'I can talk at 4.',
+                'is_mine': false,
+                'sent_at': '2026-12-14T10:07:00Z',
+                'sender_name': 'Maya Chen',
+              },
+          ];
+          return http.Response(
+            jsonEncode({'messages': messages, 'has_more': false}),
+            200,
+          );
+        }
+        if (request.method == 'POST' && path == '/api/conversations/7/read') {
+          return http.Response(
+            jsonEncode({
+              'id': 7,
+              'title': 'Maya Chen',
+              'initials': 'MC',
+              'color': '#0F766E',
+              'subtitle': '@maya',
+              'unread': 0,
+              'latest': null,
+            }),
+            200,
+          );
+        }
+        return http.Response('missing ${request.method} $path', 404);
+      }),
+    );
+
+    await pumpApp(tester, live: true, chatApiFactory: (_) => api);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Maya Chen'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Are you free after 4?'), findsOneWidget);
+    expect(find.text('I can talk at 4.'), findsNothing);
+
+    await tester.pump(liveRefreshInterval);
+    await tester.pumpAndSettle();
+
+    expect(find.text('I can talk at 4.'), findsOneWidget);
   });
 
   testWidgets('sub-admin login opens the chat panel', (tester) async {

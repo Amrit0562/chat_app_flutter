@@ -57,10 +57,26 @@ class Conversation {
 
   Message? get latest => _latest ?? (_messages.isEmpty ? null : _messages.last);
 
-  void addMessage(Message message) {
+  bool addMessage(Message message) {
+    if (_messages.any((item) => item.id == message.id)) {
+      _latest = _messages.last;
+      return false;
+    }
     _messages.add(message);
     _latest = message;
     messagesReady = true;
+    return true;
+  }
+
+  bool merge(List<Message> incoming) {
+    var added = false;
+    for (final message in incoming) {
+      if (addMessage(message)) added = true;
+    }
+    if (!added) return false;
+    _messages.sort((a, b) => a.id.compareTo(b.id));
+    _latest = _messages.last;
+    return true;
   }
 
   void setMessages(List<Message> messages) {
@@ -80,9 +96,7 @@ class Conversation {
       color: colorFromHex(json['color'] as String),
       subtitle: json['subtitle'] as String,
       unread: json['unread'] as int? ?? 0,
-      latest: latest is Map<String, dynamic>
-          ? Message.fromJson(latest)
-          : null,
+      latest: latest is Map<String, dynamic> ? Message.fromJson(latest) : null,
     );
   }
 }
