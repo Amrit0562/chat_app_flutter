@@ -24,6 +24,12 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Record a video to send in chat.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Record a voice message to send in chat.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Choose a photo, audio file, or video to send in chat.</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

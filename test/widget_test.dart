@@ -112,6 +112,39 @@ void main() {
     };
   }
 
+  test('a voice message previews as a recording', () {
+    final conversation = Conversation(
+      id: 4,
+      title: 'Maya Chen',
+      initials: 'MC',
+      color: const Color(0xFF0F766E),
+      subtitle: '@maya',
+      messages: [
+        Message(
+          id: 8,
+          text: '',
+          isMine: true,
+          sentAt: DateTime.now(),
+          senderName: 'Mina',
+          files: const [
+            ChatFile(
+              id: 3,
+              type: 'audio',
+              name: 'voice.m4a',
+              contentType: 'audio/mp4',
+              sizeBytes: 12,
+              url: 'https://example.invalid/voice.m4a',
+            ),
+          ],
+        ),
+      ],
+    );
+
+    expect(messagePreview(conversation), 'You: Voice recording');
+    expect(mediaKind('image/png'), 'image');
+    expect(mediaKind('text/plain'), isNull);
+  });
+
   testWidgets('opens a user thread and replies for the platform', (
     tester,
   ) async {
@@ -128,6 +161,9 @@ void main() {
     expect(find.text('@maya'), findsOneWidget);
     expect(find.text('Mina'), findsOneWidget);
     expect(find.text('We can help.'), findsOneWidget);
+    expect(find.byTooltip('Attach a file'), findsOneWidget);
+    expect(find.byTooltip('Record a video'), findsOneWidget);
+    expect(find.byTooltip('Record a voice message'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), 'Sounds good');
     await tester.pump();
@@ -187,7 +223,7 @@ void main() {
     await tester.tap(find.text('Platform Admin'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Platform Admin'), findsOneWidget);
+    expect(find.text('Platform Admin'), findsNWidgets(2));
     expect(find.text('Support'), findsOneWidget);
     expect(find.text('We can help with that.'), findsOneWidget);
     expect(find.text('Mina'), findsNothing);

@@ -175,6 +175,31 @@ class ChatStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> sendFile(
+    int id, {
+    required List<int> bytes,
+    required String filename,
+    required String contentType,
+    String text = '',
+  }) async {
+    final api = this.api;
+    if (api == null) {
+      throw const ChatException('Sign in to send a file.');
+    }
+    final conversation = byId(id);
+    final message = await api.sendFile(
+      id,
+      bytes: bytes,
+      filename: filename,
+      contentType: contentType,
+      text: text,
+    );
+    conversation.addMessage(message);
+    conversation.unread = 0;
+    _promote(conversation);
+    notifyListeners();
+  }
+
   void _promote(Conversation conversation) {
     _conversations
       ..remove(conversation)
