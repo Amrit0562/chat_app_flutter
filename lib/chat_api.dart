@@ -11,6 +11,9 @@ class ChatException implements Exception {
   const ChatException(this.message);
 
   final String message;
+
+  @override
+  String toString() => message;
 }
 
 class ChatApi {
@@ -36,13 +39,18 @@ class ChatApi {
         .toList();
   }
 
-  Future<List<Message>> latestMessages(int conversationId) async {
+  /// The newest messages on a thread, used to keep an open thread live.
+  Future<MessagePage> latestPage(int conversationId) async {
     final response = await _send(
       'GET',
       '/api/conversations/$conversationId/messages',
       query: const {'limit': '50'},
     );
-    return _messagesFrom(response);
+    return _pageFrom(response);
+  }
+
+  Future<List<Message>> latestMessages(int conversationId) async {
+    return (await latestPage(conversationId)).messages;
   }
 
   Future<List<Message>> messages(int conversationId) async {
@@ -57,40 +65,79 @@ class ChatApi {
         '/api/conversations/$conversationId/messages',
         query: query,
       );
-      final page = _messagesFrom(response);
-      final decoded = jsonDecode(response.body);
-      collected.add(page);
-      hasMore =
-          decoded is Map && decoded['has_more'] == true && page.isNotEmpty;
-      before = page.isEmpty ? null : page.first.id;
+      final page = _pageFrom(response);
+      collected.add(page.messages);
+      hasMore = page.hasMore && page.messages.isNotEmpty;
+      before = page.messages.isEmpty ? null : page.messages.first.id;
     }
     return collected.reversed.expand((page) => page).toList();
   }
 
-  List<Message> _messagesFrom(http.Response response) {
+  MessagePage _pageFrom(http.Response response) {
     final decoded = jsonDecode(response.body);
     if (decoded is! Map) {
       throw const ChatException('Could not load messages.');
     }
     final raw = decoded['messages'];
-    if (raw is! List) return const [];
-    return raw
-        .whereType<Map>()
-        .map((item) => Message.fromJson(Map<String, dynamic>.from(item)))
-        .toList();
+    final messages = raw is List
+        ? raw
+              .whereType<Map>()
+              .map((item) => Message.fromJson(Map<String, dynamic>.from(item)))
+              .toList()
+        : <Message>[];
+    return MessagePage(messages, hasMore: decoded['has_more'] == true);
   }
 
-  Future<Message> send(int conversationId, String text) async {
+  Future<Message> send(int conversationId, String text, {int? replyToId}) async {
     final response = await _send(
       'POST',
       '/api/conversations/$conversationId/messages',
+      body: {'text': text, 'reply_to_id': ?replyToId},
+    );
+    return _messageFrom(response, 'Could not send the message.');
+  }
+
+  Future<Message> edit(int conversationId, int messageId, String text) async {
+    final response = await _send(
+      'PATCH',
+      '/api/conversations/$conversationId/messages/$messageId',
       body: {'text': text},
     );
+    return _messageFrom(response, 'The message could not be edited.');
+  }
+
+  Future<void> delete(int conversationId, int messageId) async {
+    await _send(
+      'DELETE',
+      '/api/conversations/$conversationId/messages/$messageId',
+    );
+  }
+
+  /// Users a sub admin can forward to, from the same inbox the web panel uses.
+  Future<List<ChatContact>> contacts() async {
+    final response = await _send('GET', '/api/admin/inbox');
     final decoded = jsonDecode(response.body);
-    if (decoded is! Map) {
-      throw const ChatException('Could not send the message.');
+    if (decoded is! List) {
+      throw const ChatException('The chat list could not be loaded.');
     }
-    return Message.fromJson(Map<String, dynamic>.from(decoded));
+    return decoded
+        .whereType<Map>()
+        .map((item) => ChatContact.fromJson(Map<String, dynamic>.from(item)))
+        .toList();
+  }
+
+  /// Forward a message, with its photo, video, or file, to other users.
+  Future<int> forward(int messageId, List<int> userIds) async {
+    final response = await _send(
+      'POST',
+      '/api/admin/chat-messages/native-$messageId/forward',
+      body: {'user_ids': userIds},
+    );
+    final decoded = jsonDecode(response.body);
+    if (decoded is Map && decoded['forwarded'] is int) {
+      return decoded['forwarded'] as int;
+    }
+    return userIds.length;
   }
 
   Future<Message> sendFile(
@@ -99,6 +146,7 @@ class ChatApi {
     required String filename,
     required String contentType,
     String text = '',
+    int? replyToId,
   }) async {
     final httpClient = client ?? createAuthClient();
     final ownsClient = client == null;
@@ -110,6 +158,7 @@ class ChatApi {
       request.headers['Accept'] = 'application/json';
       request.headers['Authorization'] = 'Bearer $accessToken';
       request.fields['text'] = text;
+      if (replyToId != null) request.fields['reply_to_id'] = '$replyToId';
       request.files.add(
         http.MultipartFile.fromBytes(
           'file',
@@ -123,13 +172,9 @@ class ChatApi {
           .timeout(const Duration(seconds: 60));
       final response = await http.Response.fromStream(streamed);
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw ChatException(_messageFrom(response));
+        throw ChatException(_errorFrom(response));
       }
-      final decoded = jsonDecode(response.body);
-      if (decoded is! Map) {
-        throw const ChatException('Could not send the file.');
-      }
-      return Message.fromJson(Map<String, dynamic>.from(decoded));
+      return _messageFrom(response, 'The file could not be sent.');
     } on ChatException {
       rethrow;
     } on TimeoutException {
@@ -140,7 +185,7 @@ class ChatApi {
       if (error.toString().contains('CERTIFICATE_VERIFY_FAILED')) {
         throw const ChatException('Could not verify the server certificate.');
       }
-      throw const ChatException('Could not send the file.');
+      throw const ChatException('The file could not be sent.');
     } finally {
       if (ownsClient) httpClient.close();
     }
@@ -158,11 +203,17 @@ class ChatApi {
     return Conversation.fromJson(Map<String, dynamic>.from(decoded));
   }
 
+  Message _messageFrom(http.Response response, String fallback) {
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map) throw ChatException(fallback);
+    return Message.fromJson(Map<String, dynamic>.from(decoded));
+  }
+
   Future<http.Response> _send(
     String method,
     String path, {
     Map<String, String>? query,
-    Map<String, String>? body,
+    Map<String, Object?>? body,
   }) async {
     final httpClient = client ?? createAuthClient();
     final ownsClient = client == null;
@@ -173,16 +224,15 @@ class ChatApi {
         'Authorization': 'Bearer $accessToken',
         if (body != null) 'Content-Type': 'application/json',
       };
+      final encoded = body == null ? null : jsonEncode(body);
       final response = await switch (method) {
-        'POST' => httpClient.post(
-          uri,
-          headers: headers,
-          body: body == null ? null : jsonEncode(body),
-        ),
+        'POST' => httpClient.post(uri, headers: headers, body: encoded),
+        'PATCH' => httpClient.patch(uri, headers: headers, body: encoded),
+        'DELETE' => httpClient.delete(uri, headers: headers),
         _ => httpClient.get(uri, headers: headers),
       }.timeout(const Duration(seconds: 20));
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw ChatException(_messageFrom(response));
+        throw ChatException(_errorFrom(response));
       }
       return response;
     } on ChatException {
@@ -202,11 +252,18 @@ class ChatApi {
   }
 }
 
-String _messageFrom(http.Response response) {
+String _errorFrom(http.Response response) {
   try {
     final decoded = jsonDecode(response.body);
-    if (decoded is Map && decoded['detail'] is String) {
-      return decoded['detail'] as String;
+    if (decoded is Map) {
+      final detail = decoded['detail'];
+      if (detail is String) return detail;
+      if (detail is List && detail.isNotEmpty) {
+        final first = detail.first;
+        if (first is Map && first['msg'] is String) {
+          return (first['msg'] as String).replaceFirst('Value error, ', '');
+        }
+      }
     }
   } catch (_) {}
   return 'Could not update the chat.';

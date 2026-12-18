@@ -52,7 +52,10 @@ class _ChatAppState extends State<ChatApp> {
     return ChatApi(accessToken: session.accessToken, baseUrl: _authApi.baseUrl);
   }
 
-  ChatStore _storeFor(AuthSession session) => ChatStore(api: _apiFor(session));
+  ChatStore _storeFor(AuthSession session) => ChatStore(
+    api: _apiFor(session),
+    canForward: session.role == 'sub_admin',
+  );
 
   void _signIn(AuthSession session) {
     final live = widget.store == null ? _storeFor(session) : null;

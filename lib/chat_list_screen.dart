@@ -103,10 +103,11 @@ class _ChatListScreenState extends State<ChatListScreen> {
                 final query = _query.trim().toLowerCase();
                 final conversations = store.conversations.where((conversation) {
                   if (query.isEmpty) return true;
-                  return conversation.title.toLowerCase().contains(query) ||
-                      messagePreview(conversation)
-                          .toLowerCase()
-                          .contains(query);
+                  return [
+                    conversation.title,
+                    conversation.subtitle,
+                    messagePreview(conversation),
+                  ].join(' ').toLowerCase().contains(query);
                 }).toList();
 
                 if (store.loading && store.conversations.isEmpty) {
@@ -130,7 +131,9 @@ class _ChatListScreenState extends State<ChatListScreen> {
                 if (conversations.isEmpty) {
                   return Center(
                     child: Text(
-                      query.isEmpty ? 'No messages yet' : 'No chats match',
+                      query.isEmpty
+                          ? 'No messages yet'
+                          : 'No chats match your search.',
                       style: Theme.of(context).textTheme.bodyLarge
                           ?.copyWith(color: scheme.onSurfaceVariant),
                     ),
@@ -141,8 +144,8 @@ class _ChatListScreenState extends State<ChatListScreen> {
                   itemCount: conversations.length,
                   separatorBuilder: (context, index) => Divider(
                     height: 1,
-                    indent: 80,
-                    color: scheme.outlineVariant,
+                    indent: 72,
+                    color: scheme.outlineVariant.withValues(alpha: 0.5),
                   ),
                   itemBuilder: (context, index) {
                     final conversation = conversations[index];
@@ -170,6 +173,10 @@ class _ChatListScreenState extends State<ChatListScreen> {
   }
 }
 
+const _teal = Color(0xFF0F766E);
+
+/// One row of the inbox, laid out like the web chat panel's user list:
+/// a letter avatar, the name and time, then the preview and unread count.
 class _ConversationTile extends StatelessWidget {
   const _ConversationTile({required this.conversation, required this.onTap});
 
@@ -179,71 +186,115 @@ class _ConversationTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final hasUnread = conversation.unread > 0;
+    final name = shownName(conversation.title);
+    final latest = conversation.latest;
+    final accent = dark ? const Color(0xFF5EEAD4) : _teal;
 
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+    return InkWell(
       onTap: onTap,
-      leading: CircleAvatar(
-        radius: 24,
-        backgroundColor: conversation.color,
-        child: Text(
-          conversation.initials,
-          style: const TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.w600,
-            fontSize: 14,
-          ),
-        ),
-      ),
-      title: Text(
-        conversation.title,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: textTheme.titleMedium?.copyWith(
-          fontWeight: hasUnread ? FontWeight.w700 : FontWeight.w600,
-        ),
-      ),
-      subtitle: Text(
-        messagePreview(conversation),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: textTheme.bodyMedium?.copyWith(
-          color: hasUnread ? scheme.onSurface : scheme.onSurfaceVariant,
-          fontWeight: hasUnread ? FontWeight.w600 : FontWeight.w400,
-        ),
-      ),
-      trailing: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          if (conversation.latest != null)
-            Text(
-              formatChatTime(conversation.latest!.sentAt),
-              style: textTheme.labelMedium?.copyWith(
-                color: hasUnread ? scheme.primary : scheme.onSurfaceVariant,
-              ),
-            ),
-          const SizedBox(height: 6),
-          if (hasUnread)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-              decoration: BoxDecoration(
-                color: scheme.primary,
-                borderRadius: BorderRadius.circular(999),
-              ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        child: Row(
+          children: [
+            CircleAvatar(
+              radius: 22,
+              backgroundColor: dark
+                  ? _teal.withValues(alpha: 0.35)
+                  : const Color(0xFFD1E7E4),
               child: Text(
-                '${conversation.unread}',
-                style: textTheme.labelSmall?.copyWith(
-                  color: scheme.onPrimary,
+                initialOf(name),
+                style: TextStyle(
+                  color: accent,
                   fontWeight: FontWeight.w700,
+                  fontSize: 17,
                 ),
               ),
-            )
-          else
-            const SizedBox(height: 18),
-        ],
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: scheme.onSurface,
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      if (latest != null) ...[
+                        const SizedBox(width: 8),
+                        Text(
+                          listTime(latest.sentAt),
+                          style: TextStyle(
+                            color: hasUnread ? accent : scheme.onSurfaceVariant,
+                            fontSize: 12,
+                            fontWeight: hasUnread
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          messagePreview(conversation),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: hasUnread
+                                ? scheme.onSurface
+                                : scheme.onSurfaceVariant,
+                            fontSize: 13.5,
+                            fontWeight: hasUnread
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                          ),
+                        ),
+                      ),
+                      if (hasUnread) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          constraints: const BoxConstraints(minWidth: 20),
+                          height: 20,
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: _teal,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            '${conversation.unread}',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

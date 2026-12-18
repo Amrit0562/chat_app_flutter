@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:chat_app_flutter/auth_api.dart';
 import 'package:chat_app_flutter/chat_api.dart';
 import 'package:chat_app_flutter/chat_store.dart';
+import 'package:chat_app_flutter/chat_thread_screen.dart';
 import 'package:chat_app_flutter/main.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -140,9 +141,55 @@ void main() {
       ],
     );
 
-    expect(messagePreview(conversation), 'You: Voice recording');
+    expect(messagePreview(conversation), 'You: Voice message');
     expect(mediaKind('image/png'), 'image');
     expect(mediaKind('text/plain'), isNull);
+    expect(fileKind('application/pdf'), 'file');
+  });
+
+  test('menus, receipts, and limits follow the web panel', () {
+    final now = DateTime.now();
+    final text = Message(
+      id: 1,
+      text: 'Hi',
+      isMine: true,
+      sentAt: DateTime(now.year, now.month, now.day, 9, 5),
+      senderName: 'Mina',
+    );
+    final photo = Message(
+      id: 2,
+      text: 'Receipt',
+      isMine: false,
+      sentAt: now,
+      senderName: 'Maya',
+      files: const [
+        ChatFile(
+          id: 1,
+          type: 'image',
+          name: 'r.png',
+          contentType: 'image/png',
+          sizeBytes: 2048,
+          url: 'https://example.invalid/r.png',
+        ),
+      ],
+    );
+
+    expect(menuLabels(text, canForward: true), [
+      'Message info',
+      'Reply',
+      'Copy',
+      'Edit',
+      'Forward',
+      'Delete',
+    ]);
+    expect(menuLabels(photo, canForward: false), ['Reply', 'Download']);
+    expect(previewText(photo), 'Photo: Receipt');
+    expect(receiptText(text), 'Sent 09:05');
+    expect(dayLabel(now), 'Today');
+    expect(dayLabel(now.subtract(const Duration(days: 1))), 'Yesterday');
+    expect(fileSize(2048), '2 KB');
+    expect(attachmentAllowed(11 * 1024 * 1024, 'video'), isFalse);
+    expect(attachmentAllowed(11 * 1024 * 1024, 'image'), isTrue);
   });
 
   testWidgets('opens a user thread and replies for the platform', (
@@ -161,7 +208,8 @@ void main() {
     expect(find.text('@maya'), findsOneWidget);
     expect(find.text('Mina'), findsNothing);
     expect(find.text('We can help.'), findsOneWidget);
-    expect(find.byTooltip('Attach a file'), findsOneWidget);
+    expect(find.byTooltip('Attach a photo, video, or file'), findsOneWidget);
+    expect(find.text('Today'), findsOneWidget);
     expect(find.byTooltip('Record a video'), findsOneWidget);
     expect(find.byTooltip('Record a voice message'), findsOneWidget);
 
@@ -246,6 +294,7 @@ void main() {
 
   testWidgets('the inbox loads and sends through the api', (tester) async {
     Map<String, dynamic>? sent;
+    var unread = 1;
     final api = ChatApi(
       accessToken: 'test-token',
       baseUrl: 'https://chat.baakhapaa.com',
@@ -260,7 +309,7 @@ void main() {
                 'initials': 'MC',
                 'color': '#0F766E',
                 'subtitle': '@maya',
-                'unread': 1,
+                'unread': unread,
                 'latest': {
                   'id': 3,
                   'text': 'Are you free after 4?',
@@ -299,6 +348,7 @@ void main() {
           );
         }
         if (request.method == 'POST' && path == '/api/conversations/7/read') {
+          unread = 0;
           return http.Response(
             jsonEncode({
               'id': 7,
@@ -495,6 +545,252 @@ void main() {
 
     expect(find.text('Chats'), findsOneWidget);
     expect(find.text('This account cannot open the chat panel.'), findsNothing);
+  });
+
+  group('thread actions', () {
+    late List<Map<String, dynamic>> stored;
+    late List<String> calls;
+    late Map<String, dynamic>? lastBody;
+
+    Map<String, dynamic> row(
+      int id,
+      String text, {
+      bool mine = false,
+      String? readAt,
+      String? editedAt,
+      Map<String, dynamic>? replyTo,
+    }) => {
+      'id': id,
+      'text': text,
+      'is_mine': mine,
+      'sent_at': DateTime.now().toUtc().toIso8601String(),
+      'sender_name': mine ? 'Mina' : 'Maya Chen',
+      'read_at': readAt,
+      'edited_at': editedAt,
+      'reply_to': replyTo,
+    };
+
+    ChatApi fakeServer() {
+      return ChatApi(
+        accessToken: 'test-token',
+        client: MockClient((request) async {
+          final path = request.url.path;
+          calls.add('${request.method} $path');
+          if (request.body.isNotEmpty) {
+            lastBody = jsonDecode(request.body) as Map<String, dynamic>;
+          }
+          final conversation = {
+            'id': 7,
+            'title': 'Maya Chen',
+            'initials': 'MC',
+            'color': '#0F766E',
+            'subtitle': '@maya',
+            'unread': 0,
+            'latest': stored.isEmpty ? null : stored.last,
+          };
+          if (request.method == 'GET' && path == '/api/conversations') {
+            return http.Response(jsonEncode([conversation]), 200);
+          }
+          if (request.method == 'GET' &&
+              path == '/api/conversations/7/messages') {
+            return http.Response(
+              jsonEncode({'messages': stored, 'has_more': false}),
+              200,
+            );
+          }
+          if (path == '/api/conversations/7/read') {
+            return http.Response(jsonEncode(conversation), 200);
+          }
+          if (request.method == 'POST' &&
+              path == '/api/conversations/7/messages') {
+            final replyId = lastBody!['reply_to_id'];
+            final quoted = stored.where((item) => item['id'] == replyId);
+            final created = row(
+              (stored.last['id'] as int) + 1,
+              lastBody!['text'] as String,
+              mine: true,
+              replyTo: quoted.isEmpty
+                  ? null
+                  : {
+                      'id': replyId,
+                      'text': quoted.first['text'],
+                      'sender_name': quoted.first['sender_name'],
+                      'type': 'text',
+                    },
+            );
+            stored.add(created);
+            return http.Response(jsonEncode(created), 201);
+          }
+          final match = RegExp(
+            r'^/api/conversations/7/messages/(\d+)$',
+          ).firstMatch(path);
+          if (match != null) {
+            final id = int.parse(match.group(1)!);
+            final index = stored.indexWhere((item) => item['id'] == id);
+            if (request.method == 'DELETE') {
+              stored.removeAt(index);
+              return http.Response('', 204);
+            }
+            stored[index] = {
+              ...stored[index],
+              'text': lastBody!['text'],
+              'edited_at': DateTime.now().toUtc().toIso8601String(),
+            };
+            return http.Response(jsonEncode(stored[index]), 200);
+          }
+          if (path == '/api/admin/inbox') {
+            return http.Response(
+              jsonEncode([
+                {
+                  'user_id': 3,
+                  'conversation_id': 7,
+                  'display_name': 'maya Chen',
+                  'username': 'maya',
+                  'unread': 0,
+                },
+                {
+                  'user_id': 4,
+                  'conversation_id': 8,
+                  'display_name': 'Riley Park',
+                  'username': 'riley',
+                  'unread': 0,
+                },
+              ]),
+              200,
+            );
+          }
+          if (path == '/api/admin/chat-messages/native-3/forward') {
+            return http.Response(jsonEncode({'forwarded': 1}), 200);
+          }
+          return http.Response('missing ${request.method} $path', 404);
+        }),
+      );
+    }
+
+    setUp(() {
+      calls = [];
+      lastBody = null;
+      stored = [
+        row(3, 'Are you free after 4?'),
+        row(4, 'We can help.', mine: true),
+      ];
+    });
+
+    Future<void> openThread(WidgetTester tester) async {
+      final api = fakeServer();
+      await tester.pumpWidget(
+        ChatApp(
+          initialSession: signedIn,
+          chatApiFactory: (_) => api,
+        ),
+      );
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Maya Chen'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> chooseAction(
+      WidgetTester tester,
+      String text,
+      String label,
+    ) async {
+      await tester.longPress(find.text(text));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label).last);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('reply quotes the message and sends its id', (tester) async {
+      await openThread(tester);
+      expect(find.textContaining('Sent '), findsOneWidget);
+
+      await chooseAction(tester, 'Are you free after 4?', 'Reply');
+      expect(find.text('Replying to Maya Chen'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), 'Yes, after 4');
+      await tester.pump();
+      await tester.tap(find.byTooltip('Send'));
+      await tester.pumpAndSettle();
+
+      expect(lastBody, {'text': 'Yes, after 4', 'reply_to_id': 3});
+      expect(find.text('Replying to Maya Chen'), findsNothing);
+      expect(find.text('Yes, after 4'), findsOneWidget);
+      expect(find.text('Are you free after 4?'), findsNWidgets(2));
+    });
+
+    testWidgets('edit changes your own message in place', (tester) async {
+      await openThread(tester);
+
+      await chooseAction(tester, 'We can help.', 'Edit');
+      expect(find.text('Edit message'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'We can help today.');
+      await tester.pump();
+      await tester.tap(find.byTooltip('Send'));
+      await tester.pumpAndSettle();
+
+      expect(calls, contains('PATCH /api/conversations/7/messages/4'));
+      expect(find.text('We can help today.'), findsOneWidget);
+      expect(find.text('Edited'), findsOneWidget);
+    });
+
+    testWidgets('delete asks first, then removes it for everyone', (
+      tester,
+    ) async {
+      await openThread(tester);
+
+      await chooseAction(tester, 'We can help.', 'Delete');
+      expect(find.text('Delete message?'), findsOneWidget);
+      await tester.tap(find.text('Delete for everyone'));
+      await tester.pumpAndSettle();
+
+      expect(calls, contains('DELETE /api/conversations/7/messages/4'));
+      expect(find.text('We can help.'), findsNothing);
+      expect(find.text('Message deleted'), findsOneWidget);
+    });
+
+    testWidgets('a sub admin forwards to another user', (tester) async {
+      await openThread(tester);
+
+      await chooseAction(tester, 'Are you free after 4?', 'Forward');
+      expect(find.text('Maya Chen (this chat)'), findsOneWidget);
+      await tester.tap(find.text('Riley Park'));
+      await tester.pump();
+      expect(find.text('1 selected'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Forward'));
+      await tester.pumpAndSettle();
+
+      expect(lastBody, {
+        'user_ids': [4],
+      });
+      expect(find.text('Forwarded to Riley Park'), findsOneWidget);
+    });
+
+    testWidgets('live sync shows Seen, edits, and deletions from elsewhere', (
+      tester,
+    ) async {
+      await openThread(tester);
+      expect(find.textContaining('Sent '), findsOneWidget);
+
+      stored[0] = {...stored[0], 'text': 'Free after 5?'};
+      stored[1] = {
+        ...stored[1],
+        'read_at': DateTime.now().toUtc().toIso8601String(),
+      };
+      await tester.pump(liveRefreshInterval);
+      await tester.pumpAndSettle();
+      expect(find.text('Free after 5?'), findsOneWidget);
+      expect(find.textContaining('Seen '), findsOneWidget);
+
+      stored.removeAt(1);
+      await tester.pump(liveRefreshInterval);
+      await tester.pumpAndSettle();
+      expect(find.text('We can help.'), findsNothing);
+      expect(find.textContaining('Seen '), findsNothing);
+    });
   });
 
   testWidgets('invalid credentials stay on the login screen', (tester) async {
